@@ -33,7 +33,7 @@ elif type brew >/dev/null 2>&1; then
   echo Found brew, assuming macOS.
   echo Note: gsed needs to be in your PATH as 'sed'.
   echo Note: Make with gmake.
-  DEPS="texinfo lua zlib jansson libusb make gnu-sed gmp"
+  DEPS="texinfo lua zlib jansson libusb make gnu-sed gmp coreutils xz"
   PKM="brew"
 elif type apt >/dev/null 2>&1; then
   echo Found apt, assuming Debian.

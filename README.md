@@ -3,8 +3,9 @@ This is a collection of files and tools used to compile and test code for the
 n64.
 
 ## Toolchain
-`toolchain-install` provides `binutils`, `gcc`, `newlib`, and `gdb` targeting
-mips64, with `-march=vr4300` and `-mabi=32` as defaults for `gcc`.
+`toolchain-install` provides `binutils`, `gcc`, and `newlib` targeting
+mips64, with `-march=vr4300` and `-mabi=32` as defaults for `gcc`. On most
+platforms it also builds and installs `gdb`.
 
 ## Programs
 -   `ed64rdb`: ED64v3 USB packet translator, for remote debugging of gz with
@@ -66,3 +67,29 @@ Packages are built from the `n64-ultra` branch and target `mips64-ultra-elf`
     `your-prefix/bin`, usually `C:\msys64\opt\n64\bin` on Windows). If you're
     using MSYS2, also add the path to the directory containing the `make`
     program (typically `C:\msys64\usr\bin`).
+
+### Apple Silicon macOS notes
+
+On Apple Silicon macOS, `gdb` is
+disabled by default because recent upstream `gdb` builds can fail during the
+final arm64 macOS link step; the MIPS64 compiler, binutils, headers, and
+libraries still build and install normally. Use `./configure --enable-gdb` if
+you explicitly want to try building `gdb` on that platform.
+
+`./configure` automatically uses a GDB-free toolchain
+install path. This avoids a known failure where upstream `gdb` can fail to link
+on arm64 macOS while the MIPS64 compiler and binutils are otherwise usable. The
+normal commands are unchanged:
+
+```
+./install_deps
+./configure --prefix=/opt/n64
+gmake toolchain-all
+gmake toolchain-install
+gmake install-sys
+```
+
+Make sure Homebrew's GNU sed is visible as `sed` and GNU make is used as
+`gmake`, as printed by `./install_deps`. To force the old behavior and attempt 
+GDB build, configure with `./configure --enable-gdb`. To disable GDB explicitly
+on any platform, configure with `./configure --disable-gdb`.

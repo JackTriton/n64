@@ -668,6 +668,13 @@ CONFIG_TOOLCHAIN
 CXXFLAGS_FOR_TARGET
 CFLAGS_FOR_TARGET
 GCC_IN_TREE_DEPS
+TOOLCHAIN_INSTALL_TARGETS
+TOOLCHAIN_ALL_TARGETS
+GDB_SYMLINKS_TARGET
+GDB_SYMLINK_PREREQ
+GDB_SRC_PREREQ
+GDB_SUBDIRS
+GDB_ENABLED
 target_alias
 host_alias
 build_alias
@@ -710,6 +717,7 @@ SHELL'
 ac_subst_files=''
 ac_user_opts='
 enable_option_checking
+enable_gdb
 enable_static_executables
 enable_gcc_in_tree_deps
 enable_vc
@@ -1344,6 +1352,8 @@ Optional Features:
   --disable-option-checking  ignore unrecognized --enable/--with options
   --disable-FEATURE       do not include FEATURE (same as --enable-FEATURE=no)
   --enable-FEATURE[=ARG]  include FEATURE [ARG=yes]
+  --disable-gdb           do not build/install gdb as part of the MIPS
+                          toolchain
   --enable-static-executables
                           enable static linking of executables
   --disable-gcc-in-tree-deps
@@ -2474,6 +2484,65 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
 # Checks for options.
+
+
+
+
+
+
+
+# Check whether --enable-gdb was given.
+if test ${enable_gdb+y}
+then :
+  enableval=$enable_gdb;
+else case e in #(
+  e) enable_gdb=auto ;;
+esac
+fi
+
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether to build gdb with the MIPS toolchain" >&5
+printf %s "checking whether to build gdb with the MIPS toolchain... " >&6; }
+case $enable_gdb in #(
+  yes) :
+    GDB_ENABLED=yes ;; #(
+  no) :
+    GDB_ENABLED=no ;; #(
+  auto) :
+
+          case `uname -s 2>/dev/null`:`uname -m 2>/dev/null` in #(
+  Darwin:arm64|Darwin:aarch64) :
+    GDB_ENABLED=no ;; #(
+  *) :
+    GDB_ENABLED=yes ;;
+esac
+         ;; #(
+  *) :
+    as_fn_error $? "invalid value for --enable-gdb: $enable_gdb" "$LINENO" 5 ;;
+esac
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $GDB_ENABLED" >&5
+printf "%s\n" "$GDB_ENABLED" >&6; }
+if test "x$GDB_ENABLED" = xyes
+then :
+
+        GDB_SUBDIRS='gdb gdbsupport gnulib readline sim'
+        GDB_SRC_PREREQ='src-gdb'
+        GDB_SYMLINK_PREREQ='$(GDB_SYMLINKS)'
+        GDB_SYMLINKS_TARGET='symlinks-gdb'
+        TOOLCHAIN_ALL_TARGETS='all'
+        TOOLCHAIN_INSTALL_TARGETS='install'
+
+else case e in #(
+  e)
+        GDB_SUBDIRS=''
+        GDB_SRC_PREREQ=''
+        GDB_SYMLINK_PREREQ=''
+        GDB_SYMLINKS_TARGET=''
+        TOOLCHAIN_ALL_TARGETS='all-gcc all-target-libgcc all-target-newlib all-binutils all-gas all-ld'
+        TOOLCHAIN_INSTALL_TARGETS='install-gcc install-target-libgcc install-target-newlib install-binutils install-gas install-ld'
+       ;;
+esac
+fi
+
 # Check whether --enable-static-executables was given.
 if test ${enable_static_executables+y}
 then :
@@ -4937,19 +5006,28 @@ then :
 fi
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $NEWLIB_VERSION" >&5
 printf "%s\n" "$NEWLIB_VERSION" >&6; }
-        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking gdb version" >&5
-printf %s "checking gdb version... " >&6; }
-        if test -z "$GDB_VERSION"
+        if test "x$GDB_ENABLED" = xyes
 then :
 
-                GDB_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/gdb/" |
-                             grep -E -o ">gdb-[0-9\\\\.]+tar\\\\.xz<" |
-                             sed -e s/\\>// -e s/\\\\.tar\\\\.xz\\<// |
-                             sort -V | tail -n 1`
+                { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking gdb version" >&5
+printf %s "checking gdb version... " >&6; }
+                if test -z "$GDB_VERSION"
+then :
+
+                        GDB_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/gdb/" |
+                                     grep -E -o ">gdb-[0-9\\.]+tar\\.xz<" |
+                                     sed -e s/\\>// -e s/\\\\.tar\\.xz\\<// |
+                                     sort -V | tail -n 1`
 
 fi
-        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $GDB_VERSION" >&5
+                { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $GDB_VERSION" >&5
 printf "%s\n" "$GDB_VERSION" >&6; }
+
+else case e in #(
+  e) { printf "%s\n" "$as_me:${as_lineno-$LINENO}: gdb version check skipped because gdb is disabled" >&5
+printf "%s\n" "$as_me: gdb version check skipped because gdb is disabled" >&6;} ;;
+esac
+fi
 
 fi
 

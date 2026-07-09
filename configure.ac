@@ -6,6 +6,47 @@ AC_INIT
 AC_PREFIX_DEFAULT([/opt/n64])
 
 # Checks for options.
+AC_SUBST([GDB_ENABLED])
+AC_SUBST([GDB_SUBDIRS])
+AC_SUBST([GDB_SRC_PREREQ])
+AC_SUBST([GDB_SYMLINK_PREREQ])
+AC_SUBST([GDB_SYMLINKS_TARGET])
+AC_SUBST([TOOLCHAIN_ALL_TARGETS])
+AC_SUBST([TOOLCHAIN_INSTALL_TARGETS])
+AC_ARG_ENABLE([gdb],
+              [AS_HELP_STRING([--disable-gdb],
+                              [do not build/install gdb as part of the MIPS toolchain])],
+              [], [enable_gdb=auto])
+AC_MSG_CHECKING([whether to build gdb with the MIPS toolchain])
+AS_CASE([$enable_gdb],
+        [yes], [GDB_ENABLED=yes],
+        [no],  [GDB_ENABLED=no],
+        [auto],
+        [
+          AS_CASE([`uname -s 2>/dev/null`:`uname -m 2>/dev/null`],
+                  [Darwin:arm64|Darwin:aarch64], [GDB_ENABLED=no],
+                  [GDB_ENABLED=yes])
+        ],
+        [AC_MSG_ERROR([invalid value for --enable-gdb: $enable_gdb])])
+AC_MSG_RESULT([$GDB_ENABLED])
+AS_IF([test "x$GDB_ENABLED" = xyes],
+      [
+        GDB_SUBDIRS='gdb gdbsupport gnulib readline sim'
+        GDB_SRC_PREREQ='src-gdb'
+        GDB_SYMLINK_PREREQ='$(GDB_SYMLINKS)'
+        GDB_SYMLINKS_TARGET='symlinks-gdb'
+        TOOLCHAIN_ALL_TARGETS='all'
+        TOOLCHAIN_INSTALL_TARGETS='install'
+      ],
+      [
+        GDB_SUBDIRS=''
+        GDB_SRC_PREREQ=''
+        GDB_SYMLINK_PREREQ=''
+        GDB_SYMLINKS_TARGET=''
+        TOOLCHAIN_ALL_TARGETS='all-gcc all-target-libgcc all-target-newlib all-binutils all-gas all-ld'
+        TOOLCHAIN_INSTALL_TARGETS='install-gcc install-target-libgcc install-target-newlib install-binutils install-gas install-ld'
+      ])
+
 AC_ARG_ENABLE([static-executables],
               [AS_HELP_STRING([--enable-static-executables],
                               [enable static linking of executables])],
@@ -131,15 +172,19 @@ AS_IF([test "x$with_toolchain" != xno],
                                 sort -V | tail -n 1`
               ])
         AC_MSG_RESULT([$NEWLIB_VERSION])
-        AC_MSG_CHECKING([gdb version])
-        AS_IF([test -z "$GDB_VERSION"],
+        AS_IF([test "x$GDB_ENABLED" = xyes],
               [
-                GDB_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/gdb/" |
-                             grep -E -o ">gdb-[[0-9\\\\.]]+tar\\\\.xz<" |
-                             sed -e s/\\>// -e s/\\\\.tar\\\\.xz\\<// |
-                             sort -V | tail -n 1`
-              ])
-        AC_MSG_RESULT([$GDB_VERSION])
+                AC_MSG_CHECKING([gdb version])
+                AS_IF([test -z "$GDB_VERSION"],
+                      [
+                        GDB_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/gdb/" |
+                                     grep -E -o ">gdb-[[0-9\\.]]+tar\\.xz<" |
+                                     sed -e s/\\>// -e s/\\\\.tar\\.xz\\<// |
+                                     sort -V | tail -n 1`
+                      ])
+                AC_MSG_RESULT([$GDB_VERSION])
+              ],
+              [AC_MSG_NOTICE([gdb version check skipped because gdb is disabled])])
       ])
 
 AC_CONFIG_HEADERS([src/config.h])

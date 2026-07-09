@@ -21,7 +21,13 @@ NEWLIB_URL                    = https://sourceware.org/pub/newlib/$(NEWLIB_VERSI
 GDB_URL                       = https://ftp.gnu.org/gnu/gdb/$(GDB_VERSION).tar.xz
 BINUTILS_SUBDIRS              = bfd binutils cpu gas ld libctf libsframe opcodes
 NEWLIB_SUBDIRS                = libgloss newlib
-GDB_SUBDIRS                   = gdb gdbsupport gnulib readline sim
+GDB_ENABLED                   = @GDB_ENABLED@
+GDB_SUBDIRS                   = @GDB_SUBDIRS@
+GDB_SRC_PREREQ                = @GDB_SRC_PREREQ@
+GDB_SYMLINK_PREREQ            = @GDB_SYMLINK_PREREQ@
+GDB_SYMLINKS_TARGET           = @GDB_SYMLINKS_TARGET@
+TOOLCHAIN_ALL_TARGETS         = @TOOLCHAIN_ALL_TARGETS@
+TOOLCHAIN_INSTALL_TARGETS     = @TOOLCHAIN_INSTALL_TARGETS@
 BINUTILS_SYMLINKS             = $(BINUTILS_SUBDIRS:%=$(GCC_VERSION)/%)
 NEWLIB_SYMLINKS               = $(NEWLIB_SUBDIRS:%=$(GCC_VERSION)/%)
 GDB_SYMLINKS                  = $(GDB_SUBDIRS:%=$(GCC_VERSION)/%)
@@ -40,6 +46,7 @@ all:
 .PHONY: src-all clean-src-binutils clean-src-gcc clean-src-newlib clean-src-gdb clean-src-all
 .PHONY: symlinks-binutils symlinks-newlib symlinks-gdb symlinks-all clean-symlinks-binutils clean-symlinks-newlib clean-symlinks-gdb clean-symlinks-all
 .PHONY: prepare-toolchain configure-toolchain clean-toolchain
+.PHONY: toolchain-all toolchain-install
 .PHONY: install-sys
 
 all: all-progs
@@ -126,7 +133,7 @@ src-gdb:
 	$(WGET) - "$(GDB_URL)" | tar xJ
 	touch $(@)
 
-src-all: src-binutils src-gcc src-newlib src-gdb
+src-all: src-binutils src-gcc src-newlib $(GDB_SRC_PREREQ)
 
 clean-src-binutils:
 	rm -rf $(BINUTILS_VERSION)
@@ -164,7 +171,7 @@ symlinks-newlib: | $(NEWLIB_SYMLINKS)
 
 symlinks-gdb: | $(GDB_SYMLINKS)
 
-symlinks-all: symlinks-binutils symlinks-newlib symlinks-gdb
+symlinks-all: symlinks-binutils symlinks-newlib $(GDB_SYMLINKS_TARGET)
 
 clean-symlinks-binutils:
 	rm -f $(BINUTILS_SYMLINKS)
@@ -181,8 +188,8 @@ prepare-toolchain: src-all symlinks-all
 
 configure-toolchain: build-toolchain/config.status
 
-build-toolchain/config.status: src-binutils src-gcc src-newlib src-gdb
-build-toolchain/config.status: | $(BINUTILS_SYMLINKS) $(NEWLIB_SYMLINKS) $(GDB_SYMLINKS)
+build-toolchain/config.status: src-binutils src-gcc src-newlib $(GDB_SRC_PREREQ)
+build-toolchain/config.status: | $(BINUTILS_SYMLINKS) $(NEWLIB_SYMLINKS) $(GDB_SYMLINK_PREREQ)
 build-toolchain/config.status: | build-toolchain/
 	cd build-toolchain && ../$(GCC_VERSION)/configure \
 		--prefix="$(prefix)" \
@@ -209,6 +216,12 @@ build-toolchain/config.status: | build-toolchain/
 		CFLAGS_FOR_TARGET="$(CFLAGS_FOR_TARGET)" \
 		CXXFLAGS_FOR_TARGET="$(CXXFLAGS_FOR_TARGET)" \
 		$(CONFIG_TOOLCHAIN)
+
+toolchain-all: build-toolchain/config.status FORCE
+	cd build-toolchain && $(MAKE) $(TOOLCHAIN_ALL_TARGETS)
+
+toolchain-install: build-toolchain/config.status FORCE
+	cd build-toolchain && $(MAKE) $(TOOLCHAIN_INSTALL_TARGETS)
 
 toolchain-%: build-toolchain/config.status FORCE
 	cd build-toolchain && $(MAKE) $(@:toolchain-%=%)
