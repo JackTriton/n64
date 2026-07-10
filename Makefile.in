@@ -32,6 +32,11 @@ CFLAGS_FOR_TARGET             = @CFLAGS_FOR_TARGET@
 CXXFLAGS_FOR_TARGET           = @CXXFLAGS_FOR_TARGET@
 MKDIR_P                       = @MKDIR_P@
 WGET                          = @WGET@
+TOOLCHAIN_PATH                = @TOOLCHAIN_PATH@
+
+ifneq ($(strip $(TOOLCHAIN_PATH)),)
+export PATH := $(TOOLCHAIN_PATH):$(PATH)
+endif
 
 all:
 
@@ -100,13 +105,13 @@ src-gcc:
 		cd $(GCC_VERSION) && ./contrib/download_prerequisites; \
 	fi
 	for d in $(BINUTILS_SUBDIRS); do \
-		sed -i s@module_srcdir=$${d}\\b@module_srcdir=../$(BINUTILS_VERSION)/$${d}@g $(GCC_VERSION)/Makefile.in; \
+		"$(srcdir)/config/replace-module-srcdir" "$(GCC_VERSION)/Makefile.in" "$${d}" "../$(BINUTILS_VERSION)/$${d}"; \
 	done
 	for d in $(NEWLIB_SUBDIRS); do \
-		sed -i s@module_srcdir=$${d}\\b@module_srcdir=../$(NEWLIB_VERSION)/$${d}@g $(GCC_VERSION)/Makefile.in; \
+		"$(srcdir)/config/replace-module-srcdir" "$(GCC_VERSION)/Makefile.in" "$${d}" "../$(NEWLIB_VERSION)/$${d}"; \
 	done
 	for d in $(GDB_SUBDIRS); do \
-		sed -i s@module_srcdir=$${d}\\b@module_srcdir=../$(GDB_VERSION)/$${d}@g $(GCC_VERSION)/Makefile.in; \
+		"$(srcdir)/config/replace-module-srcdir" "$(GCC_VERSION)/Makefile.in" "$${d}" "../$(GDB_VERSION)/$${d}"; \
 	done
 	touch $(@)
 
@@ -205,6 +210,7 @@ build-toolchain/config.status: | build-toolchain/
 		--disable-multilib \
 		--disable-threads \
 		--disable-nls \
+		--disable-werror \
 		LDFLAGS="$(LDFLAGS)" \
 		CFLAGS_FOR_TARGET="$(CFLAGS_FOR_TARGET)" \
 		CXXFLAGS_FOR_TARGET="$(CXXFLAGS_FOR_TARGET)" \

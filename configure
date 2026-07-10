@@ -664,6 +664,10 @@ CPPFLAGS
 LDFLAGS
 CFLAGS
 CC
+TOOLCHAIN_PATH
+HOST_ARCH
+HOST_OS
+HOMEBREW_PREFIX
 CONFIG_TOOLCHAIN
 CXXFLAGS_FOR_TARGET
 CFLAGS_FOR_TARGET
@@ -719,6 +723,7 @@ with_toolchain
       ac_precious_vars='build_alias
 host_alias
 target_alias
+HOMEBREW_PREFIX
 CC
 CFLAGS
 LDFLAGS
@@ -1359,6 +1364,8 @@ Optional Packages:
   --without-toolchain     do not check any toolchain package versions
 
 Some influential environment variables:
+  HOMEBREW_PREFIX
+              Homebrew prefix to use on macOS
   CC          C compiler command
   CFLAGS      C compiler flags
   LDFLAGS     linker flags, e.g. -L<lib dir> if you have libraries in a
@@ -2528,6 +2535,113 @@ else case e in #(
 esac
 fi
 
+
+# Host platform setup. Keep this independent from the target architecture: the
+# target remains mips64 on every supported host.
+
+
+
+
+HOST_OS=`uname -s 2>/dev/null || echo unknown`
+HOST_ARCH=`uname -m 2>/dev/null || echo unknown`
+TOOLCHAIN_PATH=
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: host platform: $HOST_OS/$HOST_ARCH" >&5
+printf "%s\n" "$as_me: host platform: $HOST_OS/$HOST_ARCH" >&6;}
+
+# Apple Silicon Homebrew installs outside the compiler's default search path.
+# Add both the global prefix and formula-specific prefixes (including keg-only
+# formulae such as zlib and texinfo). These flags are only added on Darwin and
+# therefore do not alter Linux, BSD, or MSYS2 builds.
+if test "x$HOST_OS" = xDarwin
+then :
+
+        { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for Homebrew" >&5
+printf %s "checking for Homebrew... " >&6; }
+        n64_brew=
+        for n64_brew_candidate in brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+          if test "x$n64_brew_candidate" = xbrew; then
+            n64_brew_candidate=`command -v brew 2>/dev/null || true`
+          fi
+          if test -n "$n64_brew_candidate" && test -x "$n64_brew_candidate"; then
+            n64_brew="$n64_brew_candidate"
+            break
+          fi
+        done
+        if test -z "$HOMEBREW_PREFIX" && test -n "$n64_brew"; then
+          HOMEBREW_PREFIX=`"$n64_brew" --prefix 2>/dev/null || true`
+        fi
+        if test -n "$HOMEBREW_PREFIX"
+then :
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $HOMEBREW_PREFIX" >&5
+printf "%s\n" "$HOMEBREW_PREFIX" >&6; }
+else case e in #(
+  e) { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: not found" >&5
+printf "%s\n" "not found" >&6; } ;;
+esac
+fi
+
+        n64_gmp_prefix=
+        n64_mpfr_prefix=
+        n64_mpc_prefix=
+        if test -n "$HOMEBREW_PREFIX"; then
+          test -d "$HOMEBREW_PREFIX/include" && CPPFLAGS="$CPPFLAGS -I$HOMEBREW_PREFIX/include"
+          test -d "$HOMEBREW_PREFIX/lib" && LDFLAGS="$LDFLAGS -L$HOMEBREW_PREFIX/lib"
+
+          for n64_formula in lua zlib jansson libusb gmp mpfr libmpc; do
+            n64_formula_prefix=
+            if test -n "$n64_brew"; then
+              n64_formula_prefix=`"$n64_brew" --prefix "$n64_formula" 2>/dev/null || true`
+            elif test -d "$HOMEBREW_PREFIX/opt/$n64_formula"; then
+              n64_formula_prefix="$HOMEBREW_PREFIX/opt/$n64_formula"
+            fi
+            if test -n "$n64_formula_prefix"; then
+              test -d "$n64_formula_prefix/include" && CPPFLAGS="$CPPFLAGS -I$n64_formula_prefix/include"
+              test -d "$n64_formula_prefix/lib" && LDFLAGS="$LDFLAGS -L$n64_formula_prefix/lib"
+              case "$n64_formula" in
+                gmp) n64_gmp_prefix="$n64_formula_prefix" ;;
+                mpfr) n64_mpfr_prefix="$n64_formula_prefix" ;;
+                libmpc) n64_mpc_prefix="$n64_formula_prefix" ;;
+              esac
+            fi
+          done
+
+          # Homebrew's texinfo is keg-only. Export its tools to every recursive
+          # toolchain build through the generated Makefile.
+          if test -d "$HOMEBREW_PREFIX/opt/texinfo/bin"; then
+            TOOLCHAIN_PATH="$HOMEBREW_PREFIX/opt/texinfo/bin"
+          fi
+          if test -d "$HOMEBREW_PREFIX/bin"; then
+            if test -n "$TOOLCHAIN_PATH"; then
+              TOOLCHAIN_PATH="$TOOLCHAIN_PATH:$HOMEBREW_PREFIX/bin"
+            else
+              TOOLCHAIN_PATH="$HOMEBREW_PREFIX/bin"
+            fi
+          fi
+
+          # GDB's top-level configure does not reliably discover Homebrew's
+          # libraries on Apple Silicon. Pass explicit prefixes unless the user
+          # already supplied an override via --with-configure-toolchain.
+          if test -n "$n64_gmp_prefix"; then
+            case " $CONFIG_TOOLCHAIN " in
+              *" --with-gmp="*) ;;
+              *) CONFIG_TOOLCHAIN="$CONFIG_TOOLCHAIN --with-gmp=$n64_gmp_prefix" ;;
+            esac
+          fi
+          if test -n "$n64_mpfr_prefix"; then
+            case " $CONFIG_TOOLCHAIN " in
+              *" --with-mpfr="*) ;;
+              *) CONFIG_TOOLCHAIN="$CONFIG_TOOLCHAIN --with-mpfr=$n64_mpfr_prefix" ;;
+            esac
+          fi
+          if test -n "$n64_mpc_prefix"; then
+            case " $CONFIG_TOOLCHAIN " in
+              *" --with-mpc="*) ;;
+              *) CONFIG_TOOLCHAIN="$CONFIG_TOOLCHAIN --with-mpc=$n64_mpc_prefix" ;;
+            esac
+          fi
+        fi
+
+fi
 
 # Checks for programs.
 
@@ -4744,6 +4858,12 @@ then :
   printf "%s\n" "#define HAVE_LUA53_LUA_H 1" >>confdefs.h
 
 fi
+ac_fn_c_check_header_compile "$LINENO" "lua/lua.h" "ac_cv_header_lua_lua_h" "$ac_includes_default"
+if test "x$ac_cv_header_lua_lua_h" = xyes
+then :
+  printf "%s\n" "#define HAVE_LUA_LUA_H 1" >>confdefs.h
+
+fi
 ac_fn_c_check_header_compile "$LINENO" "lua.h" "ac_cv_header_lua_h" "$ac_includes_default"
 if test "x$ac_cv_header_lua_h" = xyes
 then :
@@ -4906,7 +5026,7 @@ then :
                 BINUTILS_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/binutils/" |
                                   grep -E -o ">binutils-[0-9\\\\.]+tar\\\\.xz<" |
                                   sed -e s/\\>// -e s/\\\\.tar\\\\.xz\\<// |
-                                  sort -V | tail -n 1`
+                                  "$srcdir/config/version-sort" | tail -n 1`
 
 fi
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $BINUTILS_VERSION" >&5
@@ -4919,7 +5039,7 @@ then :
                 GCC_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/gcc/" |
                              grep -E -o ">gcc-[0-9\\\\.]+/<" |
                              sed -e s/\\>// -e s/\\\\/\\<// |
-                             sort -V | tail -n 1`
+                             "$srcdir/config/version-sort" | tail -n 1`
 
 fi
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $GCC_VERSION" >&5
@@ -4932,7 +5052,7 @@ then :
                 NEWLIB_VERSION=`$WGET_Q - "https://sourceware.org/pub/newlib/" |
                                 grep -E -o ">newlib-[0-9\\\\.]+tar\\\\.gz<" |
                                 sed -e s/\\>// -e s/\\\\.tar\\\\.gz\\<// |
-                                sort -V | tail -n 1`
+                                "$srcdir/config/version-sort" | tail -n 1`
 
 fi
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $NEWLIB_VERSION" >&5
@@ -4945,11 +5065,16 @@ then :
                 GDB_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/gdb/" |
                              grep -E -o ">gdb-[0-9\\\\.]+tar\\\\.xz<" |
                              sed -e s/\\>// -e s/\\\\.tar\\\\.xz\\<// |
-                             sort -V | tail -n 1`
+                             "$srcdir/config/version-sort" | tail -n 1`
 
 fi
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $GDB_VERSION" >&5
 printf "%s\n" "$GDB_VERSION" >&6; }
+        if test -z "$BINUTILS_VERSION" || test -z "$GCC_VERSION" ||
+               test -z "$NEWLIB_VERSION" || test -z "$GDB_VERSION"
+then :
+  as_fn_error $? "failed to determine one or more toolchain versions; set BINUTILS_VERSION, GCC_VERSION, NEWLIB_VERSION, and GDB_VERSION explicitly" "$LINENO" 5
+fi
 
 fi
 

@@ -41,6 +41,103 @@ AC_ARG_WITH([toolchain],
                             [do not check any toolchain package versions])],
             [], [with_toolchain=yes])
 
+# Host platform setup. Keep this independent from the target architecture: the
+# target remains mips64 on every supported host.
+AC_ARG_VAR([HOMEBREW_PREFIX], [Homebrew prefix to use on macOS])
+AC_SUBST([HOST_OS])
+AC_SUBST([HOST_ARCH])
+AC_SUBST([TOOLCHAIN_PATH])
+HOST_OS=`uname -s 2>/dev/null || echo unknown`
+HOST_ARCH=`uname -m 2>/dev/null || echo unknown`
+TOOLCHAIN_PATH=
+AC_MSG_NOTICE([host platform: $HOST_OS/$HOST_ARCH])
+
+# Apple Silicon Homebrew installs outside the compiler's default search path.
+# Add both the global prefix and formula-specific prefixes (including keg-only
+# formulae such as zlib and texinfo). These flags are only added on Darwin and
+# therefore do not alter Linux, BSD, or MSYS2 builds.
+AS_IF([test "x$HOST_OS" = xDarwin],
+      [
+        AC_MSG_CHECKING([for Homebrew])
+        n64_brew=
+        for n64_brew_candidate in brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
+          if test "x$n64_brew_candidate" = xbrew; then
+            n64_brew_candidate=`command -v brew 2>/dev/null || true`
+          fi
+          if test -n "$n64_brew_candidate" && test -x "$n64_brew_candidate"; then
+            n64_brew="$n64_brew_candidate"
+            break
+          fi
+        done
+        if test -z "$HOMEBREW_PREFIX" && test -n "$n64_brew"; then
+          HOMEBREW_PREFIX=`"$n64_brew" --prefix 2>/dev/null || true`
+        fi
+        AS_IF([test -n "$HOMEBREW_PREFIX"],
+              [AC_MSG_RESULT([$HOMEBREW_PREFIX])],
+              [AC_MSG_RESULT([not found])])
+
+        n64_gmp_prefix=
+        n64_mpfr_prefix=
+        n64_mpc_prefix=
+        if test -n "$HOMEBREW_PREFIX"; then
+          test -d "$HOMEBREW_PREFIX/include" && CPPFLAGS="$CPPFLAGS -I$HOMEBREW_PREFIX/include"
+          test -d "$HOMEBREW_PREFIX/lib" && LDFLAGS="$LDFLAGS -L$HOMEBREW_PREFIX/lib"
+
+          for n64_formula in lua zlib jansson libusb gmp mpfr libmpc; do
+            n64_formula_prefix=
+            if test -n "$n64_brew"; then
+              n64_formula_prefix=`"$n64_brew" --prefix "$n64_formula" 2>/dev/null || true`
+            elif test -d "$HOMEBREW_PREFIX/opt/$n64_formula"; then
+              n64_formula_prefix="$HOMEBREW_PREFIX/opt/$n64_formula"
+            fi
+            if test -n "$n64_formula_prefix"; then
+              test -d "$n64_formula_prefix/include" && CPPFLAGS="$CPPFLAGS -I$n64_formula_prefix/include"
+              test -d "$n64_formula_prefix/lib" && LDFLAGS="$LDFLAGS -L$n64_formula_prefix/lib"
+              case "$n64_formula" in
+                gmp) n64_gmp_prefix="$n64_formula_prefix" ;;
+                mpfr) n64_mpfr_prefix="$n64_formula_prefix" ;;
+                libmpc) n64_mpc_prefix="$n64_formula_prefix" ;;
+              esac
+            fi
+          done
+
+          # Homebrew's texinfo is keg-only. Export its tools to every recursive
+          # toolchain build through the generated Makefile.
+          if test -d "$HOMEBREW_PREFIX/opt/texinfo/bin"; then
+            TOOLCHAIN_PATH="$HOMEBREW_PREFIX/opt/texinfo/bin"
+          fi
+          if test -d "$HOMEBREW_PREFIX/bin"; then
+            if test -n "$TOOLCHAIN_PATH"; then
+              TOOLCHAIN_PATH="$TOOLCHAIN_PATH:$HOMEBREW_PREFIX/bin"
+            else
+              TOOLCHAIN_PATH="$HOMEBREW_PREFIX/bin"
+            fi
+          fi
+
+          # GDB's top-level configure does not reliably discover Homebrew's
+          # libraries on Apple Silicon. Pass explicit prefixes unless the user
+          # already supplied an override via --with-configure-toolchain.
+          if test -n "$n64_gmp_prefix"; then
+            case " $CONFIG_TOOLCHAIN " in
+              *" --with-gmp="*) ;;
+              *) CONFIG_TOOLCHAIN="$CONFIG_TOOLCHAIN --with-gmp=$n64_gmp_prefix" ;;
+            esac
+          fi
+          if test -n "$n64_mpfr_prefix"; then
+            case " $CONFIG_TOOLCHAIN " in
+              *" --with-mpfr="*) ;;
+              *) CONFIG_TOOLCHAIN="$CONFIG_TOOLCHAIN --with-mpfr=$n64_mpfr_prefix" ;;
+            esac
+          fi
+          if test -n "$n64_mpc_prefix"; then
+            case " $CONFIG_TOOLCHAIN " in
+              *" --with-mpc="*) ;;
+              *) CONFIG_TOOLCHAIN="$CONFIG_TOOLCHAIN --with-mpc=$n64_mpc_prefix" ;;
+            esac
+          fi
+        fi
+      ])
+
 # Checks for programs.
 AC_PROG_CC
 AC_PROG_INSTALL
@@ -86,7 +183,7 @@ AC_SEARCH_LIBS([gai_strerrorA], [Ws2_32],
                [AS_IF([test -n "$ac_lib"], [LIBWS2_32=-l$ac_lib])])
 
 # Checks for header files.
-AC_CHECK_HEADERS([lua5.4/lua.h lua54/lua.h lua5.3/lua.h lua53/lua.h lua.h])
+AC_CHECK_HEADERS([lua5.4/lua.h lua54/lua.h lua5.3/lua.h lua53/lua.h lua/lua.h lua.h])
 AC_CHECK_HEADERS([zlib.h])
 AC_CHECK_HEADERS([libusb-1.0/libusb.h libusb.h])
 AC_CHECK_HEADERS([pty.h util.h libutil.h])
@@ -110,7 +207,7 @@ AS_IF([test "x$with_toolchain" != xno],
                 BINUTILS_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/binutils/" |
                                   grep -E -o ">binutils-[[0-9\\\\.]]+tar\\\\.xz<" |
                                   sed -e s/\\>// -e s/\\\\.tar\\\\.xz\\<// |
-                                  sort -V | tail -n 1`
+                                  "$srcdir/config/version-sort" | tail -n 1`
               ])
         AC_MSG_RESULT([$BINUTILS_VERSION])
         AC_MSG_CHECKING([gcc version])
@@ -119,7 +216,7 @@ AS_IF([test "x$with_toolchain" != xno],
                 GCC_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/gcc/" |
                              grep -E -o ">gcc-[[0-9\\\\.]]+/<" |
                              sed -e s/\\>// -e s/\\\\/\\<// |
-                             sort -V | tail -n 1`
+                             "$srcdir/config/version-sort" | tail -n 1`
               ])
         AC_MSG_RESULT([$GCC_VERSION])
         AC_MSG_CHECKING([newlib version])
@@ -128,7 +225,7 @@ AS_IF([test "x$with_toolchain" != xno],
                 NEWLIB_VERSION=`$WGET_Q - "https://sourceware.org/pub/newlib/" |
                                 grep -E -o ">newlib-[[0-9\\\\.]]+tar\\\\.gz<" |
                                 sed -e s/\\>// -e s/\\\\.tar\\\\.gz\\<// |
-                                sort -V | tail -n 1`
+                                "$srcdir/config/version-sort" | tail -n 1`
               ])
         AC_MSG_RESULT([$NEWLIB_VERSION])
         AC_MSG_CHECKING([gdb version])
@@ -137,9 +234,12 @@ AS_IF([test "x$with_toolchain" != xno],
                 GDB_VERSION=`$WGET_Q - "https://ftp.gnu.org/gnu/gdb/" |
                              grep -E -o ">gdb-[[0-9\\\\.]]+tar\\\\.xz<" |
                              sed -e s/\\>// -e s/\\\\.tar\\\\.xz\\<// |
-                             sort -V | tail -n 1`
+                             "$srcdir/config/version-sort" | tail -n 1`
               ])
         AC_MSG_RESULT([$GDB_VERSION])
+        AS_IF([test -z "$BINUTILS_VERSION" || test -z "$GCC_VERSION" ||
+               test -z "$NEWLIB_VERSION" || test -z "$GDB_VERSION"],
+              [AC_MSG_ERROR([failed to determine one or more toolchain versions; set BINUTILS_VERSION, GCC_VERSION, NEWLIB_VERSION, and GDB_VERSION explicitly])])
       ])
 
 AC_CONFIG_HEADERS([src/config.h])
