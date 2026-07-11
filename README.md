@@ -64,7 +64,7 @@ export PATH="$HOME/.local/n64/bin:$PATH"
 or `/usr/local` (Intel), adds formula-specific include/library paths, passes the
 installed GMP/MPFR/MPC locations to the combined GCC/GDB build, and exposes the
 keg-only `texinfo` tools to recursive builds. Homebrew's `gmake` is used for
-the toolchain build, and no `gsed` PATH replacement is required. A user-writable prefix is recommended; using `/opt/n64` may require
+the toolchain build. `install_deps` also installs GNU sed and `configure` exposes its `gnubin` directory only to recursive toolchain builds; the host shell does not need a permanent PATH change. A user-writable prefix is recommended; using `/opt/n64` may require
 administrator privileges during installation.
 
 The toolchain package versions are selected by the existing version checks. To
@@ -82,6 +82,25 @@ GDB_VERSION=gdb-X.Y \
 The included newlib patches continue to be applied conditionally, so older
 newlib releases and `newlib-4.6.0.20260123` or later remain supported without
 forcing a version change.
+
+GDB is optional for OoTR. It is disabled by default only on Apple Silicon to
+avoid incompatibilities between independently selected current GDB and
+binutils releases. Use `--enable-toolchain-gdb` when GDB is explicitly needed.
+
+The existing GNU and Sourceware download URLs remain the default. To use local
+archives instead, put files named like `binutils-X.Y.tar.xz`,
+`gcc-X.Y.Z.tar.xz`, `newlib-X.Y.Z.YYYYMMDD.tar.gz`, and `gdb-X.Y.tar.xz` in one
+directory and configure with:
+
+```sh
+N64_TOOLCHAIN_ARCHIVE_DIR=/absolute/path/to/archives \
+./configure --prefix="$HOME/.local/n64"
+```
+
+Individual files can instead be selected with `BINUTILS_ARCHIVE`,
+`GCC_ARCHIVE`, `NEWLIB_ARCHIVE`, and `GDB_ARCHIVE`. When building completely
+offline, either provide a GCC source tree that already contains its prerequisite
+sources or add `--disable-gcc-in-tree-deps` and use installed GMP/MPFR/MPC.
 
 ### Building from source
 1.  If you're on Windows, download and install MSYS2 from

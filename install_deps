@@ -22,7 +22,7 @@ if test "x$OS" = xDarwin; then
     if test "x$ARCH" = xarm64; then
       echo "Detected Apple Silicon; native arm64 dependencies will be installed."
     fi
-    DEPS="pkg-config texinfo lua zlib jansson libusb gmp mpfr libmpc make xz"
+    DEPS="pkg-config texinfo gnu-sed lua zlib jansson libusb gmp mpfr libmpc make xz"
     PKM="brew"
   else
     echo "Homebrew was not found. Install it first, then rerun this script."

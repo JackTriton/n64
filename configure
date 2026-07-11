@@ -640,6 +640,11 @@ ac_includes_default="\
 ac_header_c_list=
 ac_subst_vars='LTLIBOBJS
 LIBOBJS
+GDB_ARCHIVE
+NEWLIB_ARCHIVE
+GCC_ARCHIVE
+BINUTILS_ARCHIVE
+N64_TOOLCHAIN_ARCHIVE_DIR
 GDB_VERSION
 NEWLIB_VERSION
 GCC_VERSION
@@ -719,6 +724,7 @@ enable_gcc_in_tree_deps
 enable_vc
 with_configure_toolchain
 with_toolchain
+enable_toolchain_gdb
 '
       ac_precious_vars='build_alias
 host_alias
@@ -732,7 +738,12 @@ CPPFLAGS
 BINUTILS_VERSION
 GCC_VERSION
 NEWLIB_VERSION
-GDB_VERSION'
+GDB_VERSION
+N64_TOOLCHAIN_ARCHIVE_DIR
+BINUTILS_ARCHIVE
+GCC_ARCHIVE
+NEWLIB_ARCHIVE
+GDB_ARCHIVE'
 
 
 # Initialize some variables set by options.
@@ -1354,6 +1365,8 @@ Optional Features:
   --disable-gcc-in-tree-deps
                           do not download in-tree gcc prerequisites
   --enable-vc             compile libraries with wii vc compatibility
+  --disable-toolchain-gdb do not build the optional GDB and simulator
+                          components
 
 Optional Packages:
   --with-PACKAGE[=ARG]    use PACKAGE [ARG=yes]
@@ -1379,6 +1392,15 @@ Some influential environment variables:
   NEWLIB_VERSION
               manually set the version of newlib to use
   GDB_VERSION manually set the version of gdb to use
+  N64_TOOLCHAIN_ARCHIVE_DIR
+              directory containing local binutils, GCC, newlib, and GDB
+              archives
+  BINUTILS_ARCHIVE
+              local binutils .tar.xz archive
+  GCC_ARCHIVE local GCC .tar.xz archive
+  NEWLIB_ARCHIVE
+              local newlib .tar.gz archive
+  GDB_ARCHIVE local GDB .tar.xz archive
 
 Use these variables to override the choices made by 'configure' or to help
 it to find libraries and programs with nonstandard names/locations.
@@ -2535,6 +2557,15 @@ else case e in #(
 esac
 fi
 
+# Check whether --enable-toolchain-gdb was given.
+if test ${enable_toolchain_gdb+y}
+then :
+  enableval=$enable_toolchain_gdb; enable_toolchain_gdb="$enableval"
+else case e in #(
+  e) enable_toolchain_gdb=auto ;;
+esac
+fi
+
 
 # Host platform setup. Keep this independent from the target architecture: the
 # target remains mips64 on every supported host.
@@ -2547,6 +2578,33 @@ HOST_ARCH=`uname -m 2>/dev/null || echo unknown`
 TOOLCHAIN_PATH=
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: host platform: $HOST_OS/$HOST_ARCH" >&5
 printf "%s\n" "$as_me: host platform: $HOST_OS/$HOST_ARCH" >&6;}
+
+# GDB is not required by the OoTR ASM build. Independently selected current
+# GDB and binutils releases can expose incompatible internal opcodes APIs on
+# Apple Silicon, so keep every existing host unchanged and disable only this
+# optional component by default on Darwin/arm64. It can be re-enabled with
+# --enable-toolchain-gdb.
+if test "x$enable_toolchain_gdb" = xauto
+then :
+  if test "x$HOST_OS" = xDarwin && test "x$HOST_ARCH" = xarm64
+then :
+  enable_toolchain_gdb=no
+else case e in #(
+  e) enable_toolchain_gdb=yes ;;
+esac
+fi
+fi
+if test "x$enable_toolchain_gdb" = xno
+then :
+
+        case " $CONFIG_TOOLCHAIN " in
+          *" --disable-gdb"*) ;;
+          *) CONFIG_TOOLCHAIN="$CONFIG_TOOLCHAIN --disable-gdb --disable-sim" ;;
+        esac
+
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: toolchain GDB component: $enable_toolchain_gdb" >&5
+printf "%s\n" "$as_me: toolchain GDB component: $enable_toolchain_gdb" >&6;}
 
 # Apple Silicon Homebrew installs outside the compiler's default search path.
 # Add both the global prefix and formula-specific prefixes (including keg-only
@@ -2605,10 +2663,21 @@ fi
             fi
           done
 
+          # GCC's libgcc generators rely on GNU sed regular-expression
+          # behaviour. Homebrew installs it keg-only, so expose its unprefixed
+          # tools to the recursive toolchain build on macOS only.
+          if test -d "$HOMEBREW_PREFIX/opt/gnu-sed/libexec/gnubin"; then
+            TOOLCHAIN_PATH="$HOMEBREW_PREFIX/opt/gnu-sed/libexec/gnubin"
+          fi
+
           # Homebrew's texinfo is keg-only. Export its tools to every recursive
           # toolchain build through the generated Makefile.
           if test -d "$HOMEBREW_PREFIX/opt/texinfo/bin"; then
-            TOOLCHAIN_PATH="$HOMEBREW_PREFIX/opt/texinfo/bin"
+            if test -n "$TOOLCHAIN_PATH"; then
+              TOOLCHAIN_PATH="$TOOLCHAIN_PATH:$HOMEBREW_PREFIX/opt/texinfo/bin"
+            else
+              TOOLCHAIN_PATH="$HOMEBREW_PREFIX/opt/texinfo/bin"
+            fi
           fi
           if test -d "$HOMEBREW_PREFIX/bin"; then
             if test -n "$TOOLCHAIN_PATH"; then
@@ -5011,12 +5080,61 @@ printf "%s\n" "#define HAVE_DECL_ASPRINTF $ac_have_decl" >>confdefs.h
 
 
 
+
+
+
+
+
+
+# Local archives are optional. Existing network URLs remain the default, but
+# infer archive stems when local files were selected so offline builds do not
+# need to scrape the upstream directory listings.
+if test -z "$BINUTILS_VERSION" && test -n "$BINUTILS_ARCHIVE"
+then :
+  BINUTILS_VERSION=`basename "$BINUTILS_ARCHIVE" .tar.xz`
+fi
+if test -z "$GCC_VERSION" && test -n "$GCC_ARCHIVE"
+then :
+  GCC_VERSION=`basename "$GCC_ARCHIVE" .tar.xz`
+fi
+if test -z "$NEWLIB_VERSION" && test -n "$NEWLIB_ARCHIVE"
+then :
+  NEWLIB_VERSION=`basename "$NEWLIB_ARCHIVE" .tar.gz`
+fi
+if test -z "$GDB_VERSION" && test -n "$GDB_ARCHIVE"
+then :
+  GDB_VERSION=`basename "$GDB_ARCHIVE" .tar.xz`
+fi
+
+if test -n "$N64_TOOLCHAIN_ARCHIVE_DIR"
+then :
+
+        if test -z "$BINUTILS_VERSION"
+then :
+  BINUTILS_VERSION=`for f in "$N64_TOOLCHAIN_ARCHIVE_DIR"/binutils-*.tar.xz; do test -f "$f" && basename "$f" .tar.xz; done | "$srcdir/config/version-sort" | tail -n 1`
+fi
+        if test -z "$GCC_VERSION"
+then :
+  GCC_VERSION=`for f in "$N64_TOOLCHAIN_ARCHIVE_DIR"/gcc-*.tar.xz; do test -f "$f" && basename "$f" .tar.xz; done | "$srcdir/config/version-sort" | tail -n 1`
+fi
+        if test -z "$NEWLIB_VERSION"
+then :
+  NEWLIB_VERSION=`for f in "$N64_TOOLCHAIN_ARCHIVE_DIR"/newlib-*.tar.gz; do test -f "$f" && basename "$f" .tar.gz; done | "$srcdir/config/version-sort" | tail -n 1`
+fi
+        if test -z "$GDB_VERSION"
+then :
+  GDB_VERSION=`for f in "$N64_TOOLCHAIN_ARCHIVE_DIR"/gdb-*.tar.xz; do test -f "$f" && basename "$f" .tar.xz; done | "$srcdir/config/version-sort" | tail -n 1`
+fi
+
+fi
 if test "x$with_toolchain" != xno
 then :
 
-        if test -z "$WGET"
+        if test -z "$WGET" &&
+               (test -z "$BINUTILS_VERSION" || test -z "$GCC_VERSION" ||
+                test -z "$NEWLIB_VERSION" || test -z "$GDB_VERSION")
 then :
-  as_fn_error 1 "don't know how to check package versions, configure --without-toolchain" "$LINENO" 5
+  as_fn_error 1 "don't know how to check package versions; provide local archives and version stems, or configure --without-toolchain" "$LINENO" 5
 fi
         { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking binutils version" >&5
 printf %s "checking binutils version... " >&6; }
